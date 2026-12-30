@@ -9,7 +9,7 @@
 ```
 www/
   index.html    — вся игра (HTML+CSS+JS, без сборки)
-  leaflet.js    — Leaflet (патч: убран SVG-флаг из атрибуции)
+  leaflet.js    — Leaflet (патч: нейтральная атрибуция без лишних вставок)
   leaflet.css
 ```
 
