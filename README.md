@@ -25,13 +25,17 @@ www/
 
 1. Взять каркас APK (AndroidManifest.xml, classes.dex, resources.arsc, res/) из предыдущей сборки.
 2. Заменить содержимое `assets/www/` файлами из `www/`.
-3. Упаковать zip (resources.arsc — без сжатия: `zip -0`), затем подписать:
+3. Упаковать zip **в точности повторяя методы сжатия** (Android 11+ отклоняет APK со сжатым `resources.arsc`):
+   `resources.arsc` и все `res/*.png` — хранить без сжатия (`zip -0`), остальное — обычный Deflate, без записей-каталогов (`-D`).
+4. Подписать постоянным ключом (файл `echolits.jks` хранится отдельно, в репозитории его нет — так безопаснее):
 
 ```bash
-java -jar uber-apk-signer.jar -a echolits-v0.3-unsigned.apk --out out
+java -jar uber-apk-signer.jar -a echolits-vX.Y.apk \
+  --ks echolits.jks --ksAlias echolits --ksPass <пароль> --ksKeyPass <пароль> --out out
 ```
 
-Подписант сам выровняет APK и создаст отладочный ключ (v1+v2 подписи).
+Ключ один на все версии: v0.4+ ставится поверх v0.3 как обновление. После смены ключа — сначала удалить старое приложение.
+
 
 ## Лицензии
 
