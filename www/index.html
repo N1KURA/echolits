@@ -190,7 +190,7 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);
     • Ночью (после 21:00) выходят редкие ночные виды.<br><br>
     <b style="color:var(--accent)">⚠️ Безопасность</b><br>
     Эхолиты никогда не появляются на проезжей части, железной дороге или воде. Но помни: не лови на бегу, не заходи на дорогу, глядя в телефон, и следи за дорогой сам.<br><br>
-    Карта: © OpenStreetMap contributors · игра полностью локальна, сохранения на устройстве · v0.3.1
+    Карта: © OpenStreetMap contributors · игра полностью локальна, сохранения на устройстве · v0.3.2
   </div>
   <button class="closebtn" data-close>Закрыть</button>
 </div></div>
@@ -789,16 +789,18 @@ let cur=null,phase='idle',ringR=60,ringDir=1,t0=0,ballSel='std',fails=0,rafId=nu
 let arStream=null,arOn=false,arToastShown=false;
 
 /* компас + наклон телефона: куда повернута камера */
-const orient={heading:null,pitch:90,active:false,lastEvt:0,toastShown:false};
-function _onOrient(e){
+const orient={heading:null,pitch:90,active:false,lastEvt:0,toastShown:false,absSeen:false,absT:0};
+function _onOrient(e,abs){
+  if(abs){orient.absSeen=true;orient.absT=Date.now()}
+  else if(orient.absSeen&&Date.now()-orient.absT<2500)return;  // абсолютный поток жив — игнорируем второй, иначе дёргается
   let h=null;
   if(typeof e.webkitCompassHeading==='number'&&isFinite(e.webkitCompassHeading))h=e.webkitCompassHeading;
-  else if(typeof e.alpha==='number'&&isFinite(e.alpha))h=(360-e.alpha)%360;
+  else if(typeof e.alpha==='number'&&e.alpha!==null&&isFinite(e.alpha))h=(360-e.alpha)%360;
   if(h!==null){orient.heading=h;orient.active=true;orient.lastEvt=Date.now()}
   if(typeof e.beta==='number'&&isFinite(e.beta))orient.pitch=Math.max(20,Math.min(160,e.beta));
 }
-window.addEventListener('deviceorientationabsolute',_onOrient,true);
-window.addEventListener('deviceorientation',_onOrient,true);
+window.addEventListener('deviceorientationabsolute',e=>_onOrient(e,true),true);
+window.addEventListener('deviceorientation',e=>_onOrient(e,false),true);
 function requestCompass(){   // iOS требует запрос разрешения из жеста пользователя
   try{
     if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
@@ -807,6 +809,24 @@ function requestCompass(){   // iOS требует запрос разрешен
   }catch(e){}
 }
 function compassFresh(){return orient.active&&orient.heading!==null&&(Date.now()-orient.lastEvt)<3000}
+/* сглаживание сенсоров: без него существо телепортируется и дрожит (см. запись экрана) */
+const sm={heading:null,pitch:90,bearing:null,d:null,tPrev:0};
+function smoothSensors(ts){
+  const dt=Math.max(.004,Math.min(.2,(ts-sm.tPrev)/1000));sm.tPrev=ts;
+  const kH=1-Math.exp(-dt/.14),kP=1-Math.exp(-dt/.12),kB=1-Math.exp(-dt/.5),kD=1-Math.exp(-dt/.4);
+  const h=orient.heading;
+  if(h!==null){
+    if(sm.heading===null)sm.heading=h;
+    else{const diff=((h-sm.heading+540)%360)-180;sm.heading=(sm.heading+diff*kH+360)%360}
+  }
+  if(sm.pitch===90&&orient.pitch!==90)sm.pitch=orient.pitch;
+  else sm.pitch+=(orient.pitch-sm.pitch)*kP;
+  const b=bearingDeg(S,cur);
+  if(sm.bearing===null)sm.bearing=b;
+  else{const diff=((b-sm.bearing+540)%360)-180;sm.bearing=(sm.bearing+diff*kB+360)%360}
+  const d=distM(S,cur);
+  sm.d=sm.d===null?d:sm.d+(d-sm.d)*kD;
+}
 
 async function setAR(on){
   if(on){
@@ -851,7 +871,8 @@ function tryEngage(key){
   document.getElementById('throwBtn').textContent='Бросить!';
   catchEl.classList.add('open');
   if(S.ar!==false){requestCompass();setAR(true)}  // камера сразу, если разрешена
-  curImg=null;resizeCv();t0=performance.now();requestAnimationFrame(loop);
+  curImg=null;offState=false;offHint=false;farHint=false;sm.bearing=null;sm.d=null;sm.heading=null;
+  resizeCv();t0=performance.now();requestAnimationFrame(loop);
 }
 function resizeCv(){cv.width=innerWidth;cv.height=innerHeight}
 addEventListener('resize',()=>{if(catchEl.classList.contains('open'))resizeCv()});
@@ -861,25 +882,25 @@ document.querySelectorAll('.bsel').forEach(b=>b.addEventListener('click',()=>{
 document.getElementById('throwBtn').addEventListener('click',doThrow);
 
 const BALL_R=13;
-let lastPos=null,curImg=null,offHint=false,farHint=false,react={t:0,parts:[]};
+let lastPos=null,curImg=null,offHint=false,farHint=false,offState=false,react={t:0,parts:[]};
 
 /* где существо на экране: в AR — по компасу и расстоянию (привязка к миру),
    вне AR — по центру. Поворачиваешь камеру — существо уходит из кадра */
 function creatureScreenPos(ts){
   const W=cv.width,H=cv.height;
-  const d=distM(S,cur);
+  const d=sm.d!==null?sm.d:distM(S,cur);
   let x=W/2,y=H*.42,fresh=false,rel=0;
-  if(arOn&&compassFresh()){
+  if(arOn&&orient.active&&sm.heading!==null){
     fresh=true;
     const v=document.getElementById('arVideo');
     const vw=v.videoWidth||1280,vh=v.videoHeight||720;
     const s=Math.max(W/vw,H/vh);                     // object-fit: cover
-    const pxDegH=W/Math.max(18,62*W/(vw*s));         // видимый угол по горизонтали
+    const pxDegH=W/Math.max(15,62*W/(vw*s));         // видимый угол по горизонтали
     const pxDegV=H/Math.max(20,37*H/(vh*s));
-    rel=((bearingDeg(S,cur)-orient.heading+540)%360)-180;  // -180..180, + справа
+    rel=((sm.bearing-sm.heading+540)%360)-180;       // -180..180, + справа
     x=W/2+rel*pxDegH;
     // существо стоит НА ЗЕМЛЕ в своей точке: камера ~1.4 м над землёй
-    const camElev=Math.max(-45,Math.min(65,90-orient.pitch)); // наклон камеры ниже горизонта, °
+    const camElev=Math.max(-45,Math.min(65,90-sm.pitch));     // наклон камеры ниже горизонта, °
     const drop=57.29578*Math.atan(1.4/Math.max(1.2,d));       // угол вниз на основание существа
     y=H/2-(camElev-drop)*pxDegV;
     y=Math.max(H*.16,Math.min(H*.72,y));
@@ -916,20 +937,25 @@ function loop(ts){
     grd.addColorStop(0,'#151d3f');grd.addColorStop(1,'#070a17');
     cg.fillStyle=grd;cg.fillRect(0,0,W,H);
   }
-  // позиция существа: в AR — в мире, вне AR — по центру
+  // позиция существа: в AR — в мире (со сглаженными сенсорами), вне AR — по центру
+  if(arOn)smoothSensors(ts);
   const pos=arOn?creatureScreenPos(ts):{x:W/2,y:H*.42,scale:1,fresh:false,d:distM(S,cur)};
   lastPos=pos;
-  const off=arOn&&pos.fresh&&(pos.x<-70||pos.x>W+70);
+  if(!pos.fresh)offState=false;
+  else if(offState){if(pos.x>50&&pos.x<W-50)offState=false}          // вернулся глубоко в кадр
+  else if(pos.x<-90||pos.x>W+90)offState=true;                       // вышел за кадр (с запасом)
+  const off=arOn&&pos.fresh&&offState;
   if(!curImg){curImg=new Image();curImg.src=spriteURL(cur.sp,cur.seed)}
   const img=curImg;
-  const bob=Math.sin(ts/300)*5+(react.t&&ts-react.t<500?-Math.sin((ts-react.t)/500*Math.PI)*26:0);
+  const amp=Math.min(1,pos.scale);
+  const bob=Math.sin(ts/300)*5*amp+(react.t&&ts-react.t<500?-Math.sin((ts-react.t)/500*Math.PI)*26*amp:0);
   const sz=140*pos.scale;
   if(arOn&&pos.fresh&&img.complete&&img.naturalWidth){  // тень: существо стоит на земле
     cg.fillStyle='rgba(0,0,0,.28)';
     cg.beginPath();cg.ellipse(pos.x,pos.y+sz*.5,sz*.42,sz*.13,0,0,7);cg.fill();
   }
   if(img.complete&&img.naturalWidth){
-    cg.imageSmoothingEnabled=false;
+    cg.imageSmoothingEnabled=pos.scale<1;   // вдали сглаживаем (иначе мелкое мерцает), вблизи — чёткие пиксели
     cg.drawImage(img,pos.x-sz/2,pos.y-sz/2+bob,sz,sz);
   }
   if(react.parts.length){   // искры от тапа по существу
