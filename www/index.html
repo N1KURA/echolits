@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Эхолиты</title>
+<link rel="stylesheet" href="leaflet.css">
+<style>
+:root{
+  --bg:#0b1020; --panel:#121933; --panel2:#1a2347; --line:#2a3568;
+  --text:#e8ecff; --dim:#9aa4d0; --accent:#ffd45e; --accent2:#7c9cff;
+  --good:#54d98c; --bad:#ff6b7a; --rare:#b48cff; --epic:#ff8ff0; --leg:#ffd45e;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);
+  font-family:-apple-system,'Segoe UI',Roboto,sans-serif;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#map{position:fixed;inset:0;background:#0b1020}
+.leaflet-container{background:#0b1020}
+.leaflet-control-attribution{background:rgba(11,16,32,.75)!important;color:#7c86b8!important;font-size:9px!important}
+.leaflet-control-attribution a{color:#9fb0ff!important}
+
+/* ---------- HUD ---------- */
+#hud{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 8px;
+  display:flex;gap:8px;align-items:flex-start;z-index:1000;pointer-events:none}
+.hudbox{background:rgba(18,25,51,.92);border:1px solid var(--line);border-radius:14px;
+  padding:7px 10px;pointer-events:auto;backdrop-filter:blur(4px)}
+#hudLevel{min-width:64px;text-align:center}
+#lvlNum{font-size:18px;font-weight:800;color:var(--accent)}
+#lvlLbl{font-size:9px;color:var(--dim);letter-spacing:.08em}
+#xpbar{height:5px;background:#0a0e1e;border-radius:3px;margin-top:4px;overflow:hidden}
+#xpfill{height:100%;width:0%;background:linear-gradient(90deg,#ffd45e,#ff9f43);border-radius:3px;transition:width .3s}
+#hudInfo{flex:1;display:flex;flex-direction:column;gap:4px}
+#posLine{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ballsLine{font-size:13px;font-weight:700}
+.ball-ico{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:3px;vertical-align:-1px;border:1px solid rgba(255,255,255,.5)}
+.b-std{background:linear-gradient(180deg,#e8ecff 50%,#5a6390 50%)}
+.b-str{background:linear-gradient(180deg,#7c9cff 50%,#39418f 50%)}
+.b-mst{background:linear-gradient(180deg,#ffd45e 50%,#8a6d12 50%)}
+
+/* ---------- side buttons ---------- */
+#side{position:fixed;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);z-index:1000;
+  display:flex;flex-direction:column;gap:10px}
+.sbtn{width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:rgba(18,25,51,.92);
+  color:var(--text);font-size:23px;display:flex;align-items:center;justify-content:center;cursor:pointer;pointer-events:auto}
+.sbtn:active{transform:scale(.93)}
+.sbtn.cool{opacity:.45}
+
+/* ---------- sim controls ---------- */
+#sim{position:fixed;left:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);z-index:1000;display:none;flex-direction:column;gap:6px}
+#sim.on{display:flex}
+#simTag{font-size:10px;color:var(--dim);background:rgba(18,25,51,.9);border:1px solid var(--line);border-radius:8px;padding:4px 8px;margin-bottom:2px}
+.pad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:4px}
+.pbtn{border-radius:10px;border:1px solid var(--line);background:rgba(18,25,51,.92);color:var(--text);font-size:17px;cursor:pointer}
+.pbtn:active{background:var(--panel2)}
+
+/* ---------- panels ---------- */
+.panel{position:fixed;inset:0;z-index:2000;background:rgba(5,8,18,.72);display:none;align-items:center;justify-content:center;padding:14px}
+.panel.open{display:flex}
+.card{width:min(430px,100%);max-height:86vh;overflow:auto;background:var(--panel);border:1px solid var(--line);
+  border-radius:18px;padding:16px}
+.card h2{font-size:19px;margin-bottom:10px;color:var(--accent)}
+.card .x{float:right;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--panel2);
+  color:var(--text);font-size:15px;cursor:pointer;text-align:center;line-height:28px}
+.closebtn{width:100%;padding:11px;border-radius:12px;border:none;background:var(--accent2);color:#0b1020;
+  font-size:15px;font-weight:800;cursor:pointer;margin-top:12px}
+.hint{font-size:12px;color:var(--dim);line-height:1.55}
+
+/* radar */
+.rrow{display:flex;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line);
+  border-radius:12px;padding:8px 10px;margin-bottom:7px}
+.rrow img{width:34px;height:34px;image-rendering:pixelated}
+.rrow .nm{flex:1;min-width:0}
+.rrow .nm b{font-size:14px;display:block}
+.rrow .nm span{font-size:11px;color:var(--dim)}
+.rrow .dist{font-size:13px;font-weight:800;color:var(--accent2);white-space:nowrap}
+.rrow .arr{font-size:19px;color:var(--good);width:22px;text-align:center}
+.empty{color:var(--dim);font-size:13px;text-align:center;padding:16px 4px}
+
+/* dex */
+.dexgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.dexcell{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px 4px;text-align:center}
+.dexcell img{width:44px;height:44px;image-rendering:pixelated}
+.dexcell .dn{font-size:10px;margin-top:3px;line-height:1.2;min-height:24px}
+.dexcell .dc{font-size:9px;color:var(--accent);margin-top:2px}
+.dexcell.unk img{filter:brightness(0) opacity(.55)}
+.dexcell.unk .dn{color:#555e8c}
+
+/* ---------- catch overlay ---------- */
+#catch{position:fixed;inset:0;z-index:3000;display:none;background:#070a17}
+#catch.open{display:block}
+#catch.ar{background:transparent}
+#arVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;background:#000}
+#catch.ar #arVideo{display:block}
+#catchCv{position:absolute;inset:0;width:100%;height:100%}
+#btnAR{position:absolute;top:calc(env(safe-area-inset-top,0px) + 54px);left:10px;z-index:3;
+  padding:8px 14px;border-radius:20px;border:1px solid var(--line);background:rgba(18,25,51,.85);
+  color:var(--text);font-size:13px;cursor:pointer}
+#catch.ar #btnAR{border-color:var(--accent);color:var(--accent)}
+#catchTop{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);left:0;right:0;text-align:center;z-index:2;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+#catchName{font-size:21px;font-weight:800}
+#catchSub{font-size:12px;color:var(--dim);margin-top:3px}
+#catchBot{position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);z-index:2;
+  display:flex;flex-direction:column;align-items:center;gap:10px}
+#ballRow{display:flex;gap:10px}
+.bsel{width:54px;height:54px;border-radius:50%;border:2px solid var(--line);background:var(--panel);cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.bsel .bi{width:22px;height:22px;border-radius:50%}
+.bsel span{font-size:9px;color:var(--dim)}
+.bsel.sel{border-color:var(--accent);box-shadow:0 0 12px rgba(255,212,94,.35)}
+.bsel.none{opacity:.35}
+#throwBtn{padding:14px 46px;border-radius:16px;border:none;background:linear-gradient(180deg,#ffd45e,#ff9f43);
+  color:#211300;font-size:18px;font-weight:900;cursor:pointer;box-shadow:0 6px 18px rgba(255,159,67,.35)}
+#throwBtn:disabled{opacity:.5}
+#catchMsg{font-size:13px;color:var(--dim);height:18px}
+#catchClose{position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);right:10px;z-index:3;width:36px;height:36px;
+  border-radius:50%;border:1px solid var(--line);background:rgba(18,25,51,.9);color:var(--text);font-size:16px;cursor:pointer}
+
+/* toast */
+#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 80px);transform:translateX(-50%) translateY(20px);
+  z-index:5000;background:rgba(18,25,51,.96);border:1px solid var(--line);color:var(--text);padding:10px 18px;border-radius:14px;
+  font-size:14px;opacity:0;transition:.25s;pointer-events:none;max-width:86vw;text-align:center}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+.marker{filter:drop-shadow(0 3px 4px rgba(0,0,0,.6))}
+.meDot{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,#fff 25%,#4c7dff 60%,rgba(76,125,255,0));
+  box-shadow:0 0 10px #4c7dff}
+.rar1{color:var(--dim)} .rar2{color:#8fd0ff} .rar3{color:var(--rare)} .rar4{color:var(--epic)} .rar5{color:var(--leg)}
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div id="hud">
+  <div class="hudbox" id="hudLevel">
+    <div id="lvlNum">1</div>
+    <div id="lvlLbl">УРОВЕНЬ</div>
+    <div id="xpbar"><div id="xpfill"></div></div>
+  </div>
+  <div class="hudbox" id="hudInfo">
+    <div id="posLine">ищем спутники…</div>
+    <div id="ballsLine">
+      <span class="ball-ico b-std"></span><span id="cStd">0</span>&nbsp;
+      <span class="ball-ico b-str"></span><span id="cStr">0</span>&nbsp;
+      <span class="ball-ico b-mst"></span><span id="cMst">0</span>
+    </div>
+  </div>
+</div>
+
+<div id="side">
+  <button class="sbtn" id="btnSupply" title="Припасы">🎒</button>
+  <button class="sbtn" id="btnDex" title="Эхопедия">📖</button>
+  <button class="sbtn" id="btnRadar" title="Радар">📡</button>
+</div>
+
+<div id="sim">
+  <div id="simTag">демо-режим: клик по карте = телепорт</div>
+  <div class="pad">
+    <div></div><button class="pbtn" data-dx="0" data-dy="1">⬆</button><div></div>
+    <button class="pbtn" data-dx="-1" data-dy="0">⬅</button><div></div><button class="pbtn" data-dx="1" data-dy="0">➡</button>
+    <div></div><button class="pbtn" data-dx="0" data-dy="-1">⬇</button><div></div>
+  </div>
+</div>
+
+<!-- Радар -->
+<div class="panel" id="pRadar"><div class="card">
+  <button class="x" data-close>✕</button><h2>📡 Радар</h2>
+  <div id="radarList"></div>
+  <button class="closebtn" data-close>Закрыть</button>
+</div></div>
+
+<!-- Эхопедия -->
+<div class="panel" id="pDex"><div class="card">
+  <button class="x" data-close>✕</button><h2>📖 Эхопедия</h2>
+  <div class="dexgrid" id="dexGrid"></div>
+  <div class="hint" style="margin-top:10px">Открыто существ: <b id="dexCount" style="color:var(--accent)">0</b> видов из 10 · поймано всего: <b id="dexTotal" style="color:var(--accent)">0</b></div>
+  <button class="closebtn" data-close>Закрыть</button>
+</div></div>
+
+<!-- Инфо -->
+<div class="panel" id="pInfo"><div class="card">
+  <button class="x" data-close>✕</button><h2>🧭 Как играть</h2>
+  <div class="hint">
+    <b style="color:var(--text)">Эхолиты</b> — существа, рождающиеся из эха мест. Они появляются вокруг тебя (по GPS) на 2 часа, потом растворяются.<br><br>
+    • Подойди к маркеру ближе чем на <b>150 м</b> и коснись его.<br>
+    • В <b>AR-режиме</b> существо стоит в реальном мире: поворачивай камеру, чтобы найти его в кадре. Ткни пальцем в существо — оно отзовётся. Если оно за кадром, у края появится стрелка-подсказка.<br>
+    • Бросай эхо-сферы, когда кольцо совпадает с зелёной целью — точнее бросок, выше шанс.<br>
+    • Разные сферы: обычная, сильная, мастерская (для легендарок).<br>
+    • 🎒 Припасы можно собирать каждые 5 минут.<br>
+    • Ночью (после 21:00) выходят редкие ночные виды.<br><br>
+    <b style="color:var(--accent)">⚠️ Безопасность</b><br>
+    Эхолиты никогда не появляются на проезжей части, железной дороге или воде. Но помни: не лови на бегу, не заходи на дорогу, глядя в телефон, и следи за дорогой сам.<br><br>
+    Карта: © OpenStreetMap contributors · игра полностью локальна, сохранения на устройстве · v0.3
+  </div>
+  <button class="closebtn" data-close>Закрыть</button>
+</div></div>
+
+<!-- Ловля -->
+<div id="catch">
+  <video id="arVideo" autoplay playsinline muted></video>
+  <canvas id="catchCv"></canvas>
+  <button id="btnAR">📷 AR</button>
+  <div id="catchTop">
+    <div id="catchName">?</div>
+    <div id="catchSub"></div>
+  </div>
+  <button id="catchClose">✕</button>
+  <div id="catchBot">
+    <div id="catchMsg"></div>
+    <div id="ballRow">
+      <div class="bsel sel" data-b="std"><div class="bi b-std"></div><span>обычн.</span></div>
+      <div class="bsel" data-b="str"><div class="bi b-str"></div><span>сильн.</span></div>
+      <div class="bsel" data-b="mst"><div class="bi b-mst"></div><span>мастер</span></div>
+    </div>
+    <button id="throwBtn">Бросить!</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="leaflet.js"></script>
+<script>
+'use strict';
+/* =====================================================
+   ЭХОЛИТЫ — прототип гео-ловли. Всё локально.
+===================================================== */
+
+/* ---------- утилиты ---------- */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function strHash(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function distM(a,b){const R=6371000,dLat=(b.lat-a.lat)*Math.PI/180,dLng=(b.lng-a.lng)*Math.PI/180;
+  const s=Math.sin(dLat/2),c=Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180);
+  const h=s*s+c*Math.sin(dLng/2)*Math.sin(dLng/2);return 2*R*Math.asin(Math.sqrt(h))}
+function bearingDeg(a,b){const φ1=a.lat*Math.PI/180,φ2=b.lat*Math.PI/180,Δλ=(b.lng-a.lng)*Math.PI/180;
+  const y=Math.sin(Δλ)*Math.cos(φ2),x=Math.cos(φ1)*Math.sin(φ2)-Math.sin(φ1)*Math.cos(φ2)*Math.cos(Δλ);
+  return (Math.atan2(y,x)*180/Math.PI+360)%360}
+
+/* ---------- виды ---------- */
+const SPECIES=[
+ {id:0,name:'Пшик',    rar:1,biome:'city',  pal:['#9fb0d8','#e8ecff','#5a6390'],feat:'round',   catch:.72,flee:.12,cp:[8,40]},
+ {id:1,name:'Крапс',   rar:1,biome:'park',  pal:['#6fbf73','#d7f2c9','#3e7d4a'],feat:'pointy',  catch:.72,flee:.12,cp:[8,40]},
+ {id:2,name:'Лужень',  rar:1,biome:'water', pal:['#63c8e8','#d9f6ff','#2e7fa8'],feat:'fin',     catch:.72,flee:.12,cp:[8,40]},
+ {id:3,name:'Моховик', rar:2,biome:'park',  pal:['#4e8f4e','#a8c98a','#33532f'],feat:'antenna', catch:.52,flee:.22,cp:[20,80]},
+ {id:4,name:'Искрогай',rar:2,biome:'city',  pal:['#ffd45e','#ffe9a8','#c97a1f'],feat:'wings',   catch:.52,flee:.22,cp:[20,80]},
+ {id:5,name:'Тенькот', rar:2,biome:'night', pal:['#8f6fd8','#c9b8f2','#4a3a78'],feat:'pointy',  catch:.52,flee:.22,cp:[20,80]},
+ {id:6,name:'Волнунец',rar:3,biome:'water', pal:['#3a6fd8','#8fd0ff','#1f3a78'],feat:'fin',     catch:.34,flee:.3, cp:[60,180]},
+ {id:7,name:'Дубогрив',rar:3,biome:'park',  pal:['#8a6d43','#c9e0a0','#543b1e'],feat:'antenna', catch:.34,flee:.3, cp:[60,180]},
+ {id:8,name:'Фонарник',rar:4,biome:'night', pal:['#ffab4a','#ffd9a0','#8a4a12'],feat:'wings',   catch:.22,flee:.4, cp:[140,320]},
+ {id:9,name:'Глеф',    rar:5,biome:'any',   pal:['#e84ad8','#ffb0f0','#4a1244'],feat:'antenna', catch:.12,flee:.5, cp:[300,900]},
+];
+const RAR_NAME=['','обычный','необычный','редкий','эпический','легендарный'];
+const BIOME_W={city:.42,park:.38,water:.2};
+
+/* ---------- пиксель-спрайты ---------- */
+function drawSprite(sp,seed,size){
+  const px=16,c=document.createElement('canvas');c.width=px;c.height=px;
+  const g=c.getContext('2d'),rnd=mulberry32(seed);
+  const [c1,c2,c3]=sp.pal;
+  // тело: ширины по строкам (симметричный блоб)
+  const base=[3,5,7,9,10,10,10,9,8,7],rows=[];
+  for(let i=0;i<base.length;i++){let w=base[i]+(rnd()<.4?(rnd()<.5?-1:1):0);w=Math.max(3,w);rows.push(w)}
+  const topRow=3,cx=8;
+  for(let i=0;i<rows.length;i++){const y=topRow+i,w=rows[i];
+    g.fillStyle=c1;g.fillRect(cx-(w>>1),y,w,1);
+    if(w>4){g.fillStyle=c1;g.fillRect(cx-(w>>1),y,1,1);g.fillRect(cx+(w>>1)-1,y,1,1)}
+  }
+  // живот
+  g.fillStyle=c2;g.fillRect(6,9,4,3);
+  // лапки
+  g.fillStyle=c3;g.fillRect(6,13,2,1);g.fillRect(9,13,2,1);
+  // глаза
+  g.fillStyle='#12142a';g.fillRect(6,6,1,2);g.fillRect(10,6,1,2);
+  g.fillStyle='#fff';g.fillRect(6,6,1,1);g.fillRect(10,6,1,1);
+  // рот
+  g.fillStyle=c3;g.fillRect(8,9,1,1);
+  // фичи
+  const f=sp.feat;
+  if(f==='pointy'){g.fillStyle=c3;g.fillRect(4,1,2,2);g.fillRect(11,1,2,2);g.fillRect(4,3,2,1);g.fillRect(11,3,2,1)}
+  if(f==='round'){g.fillStyle=c2;g.fillRect(4,2,3,3);g.fillRect(10,2,3,3)}
+  if(f==='wings'){g.fillStyle=c2;g.fillRect(1,5,3,2);g.fillRect(13,5,3,2);g.fillStyle=c3;g.fillRect(1,7,2,1);g.fillRect(14,7,2,1)}
+  if(f==='fin'){g.fillStyle=c3;g.fillRect(7,0,3,3);g.fillRect(8,1,1,1)}
+  if(f==='antenna'){g.fillStyle=c3;g.fillRect(7,0,1,2);g.fillRect(9,0,1,2);g.fillStyle=c2;g.fillRect(6,0,2,1);g.fillRect(9,0,2,1)}
+  const out=document.createElement('canvas');out.width=size;out.height=size;
+  const og=out.getContext('2d');og.imageSmoothingEnabled=false;
+  og.drawImage(c,0,0,px,px,0,0,size,size);
+  return out;
+}
+const spriteCache={};
+function spriteURL(sp,seed){
+  const key=sp.id+'_'+seed;
+  if(spriteCache[key])return spriteCache[key];
+  const cv=drawSprite(sp,seed,128);spriteCache[key]=cv.toDataURL();
+  return spriteCache[key];
+}
+
+/* ---------- сохранение ---------- */
+const SAVE_KEY='echolits_save_v1';
+let S={lat:55.7522,lng:37.6156,level:1,xp:0,balls:{std:10,str:2,mst:0},
+  dex:{},supplyAt:0,caught:0};
+try{const raw=localStorage.getItem(SAVE_KEY);if(raw){const p=JSON.parse(raw);S=Object.assign(S,p)}}catch(e){}
+function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){}}
+
+/* ---------- XP ---------- */
+function xpNeed(l){return 250+l*150}
+function addXP(n){
+  S.xp+=n;
+  while(S.xp>=xpNeed(S.level)){S.xp-=xpNeed(S.level);S.level++;toast('⭐ Уровень '+S.level+'! Припасы пополнились.');S.balls.std+=3;S.balls.str+=1}
+  save();renderHUD();
+}
+
+/* ---------- спавны ---------- */
+const BUCKET_MS=2*3600*1000;
+function cellKey(lat,lng){return Math.round(lat*1000)+':'+Math.round(lng*1000)}
+let active={}; // key -> {lat,lng,sp,seed,cp,cell}
+function biomeOf(cell,rnd){
+  const r=rnd();
+  if(r<BIOME_W.water)return 'water';
+  if(r<BIOME_W.water+BIOME_W.park)return 'park';
+  return 'city';
+}
+function pickSpecies(rnd,biome,night){
+  const pool=SPECIES.filter(s=>{
+    if(s.biome==='any')return true;
+    if(s.biome==='night')return night;
+    if(s.biome===biome)return true;
+    if(s.biome==='city'&&(biome==='park'||biome==='water'))return true;
+    return false;
+  });
+  const w=pool.map(s=>Math.pow(10,-(s.rar-1)*.55));
+  let t=rnd()*(w.reduce((a,b)=>a+b,0));
+  for(let i=0;i<pool.length;i++){t-=w[i];if(t<=0)return pool[i]}
+  return pool[0];
+}
+/* ---------- щит безопасности: не спавним на дорогах/рельсах/воде ---------- */
+/* Источник: векторные тайлы OpenStreetMap z14 (OpenFreeMap) — быстрые, без ключей и лимитов.
+   Резерв: Overpass API. Если данных о местности нет — новых спавнов не создаём (безопасность важнее). */
+const Shield={
+  tiles:{},tileTpl:null,tileTplTried:false,ovIdx:0,ovFail:0,fetching:{},toastShown:false,
+  BUF:{motorway:60,motorway_link:60,trunk:60,trunk_link:60,primary:45,primary_link:45,
+       secondary:36,secondary_link:36,tertiary:28,tertiary_link:28,
+       residential:24,unclassified:24,living_street:24,service:16,minor:24,
+       pedestrian:8,footway:8,path:8,cycleway:8,track:8,steps:8,bridge:30},
+  WATER_BUF:16,TILE_Z:14,
+  /* --- тайловая математика --- */
+  tx(lng,z){return Math.floor((lng+180)/360*Math.pow(2,z))},
+  ty(lat,z){const la=lat*Math.PI/180;return Math.floor((1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*Math.pow(2,z))},
+  latOf(yn,z){const n=Math.PI-2*Math.PI*yn/Math.pow(2,z);return 180/Math.PI*Math.atan(Math.sinh(n))},
+  /* --- подтянуть покрытие вокруг игрока (асинхронно) --- */
+  ensure(lat,lng){
+    const need=this.keysForBox(lat,lng);
+    let allOk=true;
+    for(const k of need){
+      if(!this.tiles[k]){
+        allOk=false;
+        if(!this.tiles[k+'_err']&&!this.fetching[k])this.loadTile(k,lat,lng);
+      }
+    }
+    if(!allOk&&!this.tileTplTried)this.discoverTiles(lat,lng);
+    if(!allOk&&!this.toastShown&&!simMode){this.toastShown=true;toast('Ищем безопасные места рядом…')}
+    return allOk;
+  },
+  keysForBox(lat,lng){
+    const z=this.TILE_Z,dLat=600/110540,dLng=600/(111320*Math.max(.2,Math.cos(lat*Math.PI/180)));
+    const pts=[[lat-dLat,lng-dLng],[lat-dLat,lng+dLng],[lat+dLat,lng-dLng],[lat+dLat,lng+dLng]];
+    const keys=[];
+    for(const[la,lo]of pts){
+      const k=this.tx(lo,z)+':'+this.ty(la,z);
+      if(!keys.includes(k))keys.push(k);
+    }
+    return keys;
+  },
+  discoverTiles(lat,lng){
+    this.tileTplTried=true;
+    fetch('https://tiles.openfreemap.org/planet')
+      .then(r=>{if(!r.ok)throw new Error(r.status);return r.json()})
+      .then(js=>{
+        const t=js&&js.tiles&&js.tiles[0];
+        if(!t)throw new Error('no tiles url');
+        this.tileTpl=t;
+        for(const k of this.keysForBox(lat,lng)){
+          if(!this.tiles[k]&&!this.fetching[k])this.loadTile(k,lat,lng);
+        }
+      })
+      .catch(()=>{this.tileTpl=false;this.fallbackOverpass(lat,lng)});
+  },
+  /* --- загрузка и разбор векторного тайла --- */
+  loadTile(key,lat,lng){
+    if(!this.tileTpl||typeof this.tileTpl!=='string')return;
+    if(this.fetching[key])return;
+    const parts=key.split(':'),x=+parts[0],y=+parts[1],z=this.TILE_Z;
+    this.fetching[key]=true;
+    const url=this.tileTpl.replace('{z}',z).replace('{x}',x).replace('{y}',y);
+    fetch(url)
+      .then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()})
+      .then(ab=>{
+        this.tiles[key]=this.decodeTile(new Uint8Array(ab),x,y,z);
+        delete this.fetching[key];
+        refreshSpawns();
+        this.prune(lat,lng);
+      })
+      .catch(()=>{delete this.fetching[key];this.tiles[key+'_err']=Date.now();
+        setTimeout(()=>{delete this.tiles[key+'_err']},20000)});
+  },
+  prune(lat,lng){
+    const keys=Object.keys(this.tiles).filter(k=>!k.endsWith('_err'));
+    if(keys.length<=14)return;
+    keys.sort((a,b)=>{
+      const pa=a.split(':').map(Number),pb=b.split(':').map(Number);
+      const da=Math.pow(pa[0]-this.tx(lng,14),2)+Math.pow(pa[1]-this.ty(lat,14),2);
+      const db=Math.pow(pb[0]-this.tx(lng,14),2)+Math.pow(pb[1]-this.ty(lat,14),2);
+      return db-da;
+    });
+    for(let i=0;i<keys.length-14;i++)delete this.tiles[keys[i]];
+  },
+  /* --- MVT (protobuf) парсер --- */
+  vb(b,p){let r=0,s=0;for(;;){const x=b[p++];r+=(x&127)*Math.pow(2,s);if(!(x&128))return[r,p];s+=7}},
+  zz(v){return (v>>1)^-(v&1)},
+  fields(b,from,to,cb){
+    let p=from;
+    while(p<to){
+      let key,p2;[key,p2]=this.vb(b,p);p=p2;
+      const fn=key>>3,wt=key&7;
+      if(wt===0){let v,p3;[v,p3]=this.vb(b,p);p=p3;cb(fn,0,v,p)}
+      else if(wt===2){let l,p3;[l,p3]=this.vb(b,p);p=p3;cb(fn,2,p,p+l);p=p+l}
+      else if(wt===5){cb(fn,5,p,p+4);p+=4}
+      else if(wt===1){cb(fn,1,p,p+8);p+=8}
+      else break;
+    }
+  },
+  packed(b,from,to){const a=[];let p=from;while(p<to){let v,p2;[v,p2]=this.vb(b,p);a.push(v);p=p2}return a},
+  rdStr(b,v,e){let s='';for(let i=v;i<e;i++)s+=String.fromCharCode(b[i]);return s},
+  decodeTile(b,x,y,z){
+    const lon0=x/Math.pow(2,z)*360-180,dLon=360/Math.pow(2,z);
+    const latT=this.latOf(y,z),latB=this.latOf(y+1,z);
+    const latC=(latT+latB)/2,cosC=Math.cos(latC*Math.PI/180);
+    const Wm=dLon*111320*cosC,Hm=(latT-latB)*110540;
+    const segs=[],polys=[];
+    const toM=(px,py)=>[px/4096*Wm,-(py/4096)*Hm]; // y вверх (на север), рамка совпадает с check()
+    const self=this;
+    function geom(from,to){
+      const cmds=self.packed(b,from,to);
+      const rings=[];let cx=0,cy=0,cur=null,i=0;
+      while(i<cmds.length){
+        const c=cmds[i++],id=c&7,cnt=c>>3;
+        if(id===1){
+          if(cur&&cur.length>1)rings.push(cur);
+          cur=[];
+          for(let k=0;k<cnt;k++){cx+=self.zz(cmds[i++]);cy+=self.zz(cmds[i++]);cur.push(toM(cx,cy))}
+        }else if(id===2){
+          for(let k=0;k<cnt;k++){cx+=self.zz(cmds[i++]);cy+=self.zz(cmds[i++]);cur.push(toM(cx,cy))}
+        }else if(id===7){if(cur&&cur.length>1)cur.push([cur[0][0],cur[0][1]])}
+      }
+      if(cur&&cur.length>1)rings.push(cur);
+      return rings;
+    }
+    function readValue(from,to){
+      let out=null;
+      self.fields(b,from,to,(fn,wt,val,end)=>{
+        if(fn===1&&wt===2)out=self.rdStr(b,val,end);
+        else if(fn===2&&wt===5)out=new DataView(b.buffer,b.byteOffset+val,4).getFloat32(0,true);
+        else if(fn===3&&wt===1)out=new DataView(b.buffer,b.byteOffset+val,8).getFloat64(0,true);
+        else if(fn===4&&wt===0)out=val;
+        else if(fn===5&&wt===0)out=val;
+        else if(fn===6&&wt===0)out=val;
+        else if(fn===7&&wt===0)out=self.zz(val);
+      });
+      return out;
+    }
+    this.fields(b,0,b.length,(fn,wt,val,end)=>{
+      if(fn!==3||wt!==2)return;               // 3 = слой
+      let name='',feats=[],keys=[],vals=[];
+      this.fields(b,val,end,(lf,lwt,lv,le)=>{
+        if(lf===1&&lwt===2)name=self.rdStr(b,lv,le);
+        else if(lf===2&&lwt===2)feats.push([lv,le]);
+        else if(lf===3&&lwt===2)keys.push(self.rdStr(b,lv,le));
+        else if(lf===4&&lwt===2)vals.push(readValue(lv,le));
+      });
+      if(name!=='transportation'&&name!=='water'&&name!=='waterway')return;
+      for(const[ff,fe]of feats){
+        const tags={};let type=0,rings=null;
+        self.fields(b,ff,fe,(ffn,ffw,ffv,ffe)=>{
+          if(ffn===2&&ffw===2){const t=self.packed(b,ffv,ffe);
+            for(let i=0;i+1<t.length;i+=2)tags[keys[t[i]]]=vals[t[i+1]]}
+          else if(ffn===3&&ffw===0)type=ffv;
+          else if(ffn===4&&ffw===2)rings=geom(ffv,ffe);
+        });
+        if(!rings||!rings.length)continue;
+        if(name==='transportation'){
+          const layer=tags.layer===undefined?0:(tags.layer|0),c=tags.class,sc=tags.subclass;
+          let buf;
+          if(layer<0)buf=0;                                      // под землёй (тоннели, метро) — не опасно
+          else if(c==='transit')buf=sc==='tram'?20:24;           // метро/эстакады над землёй
+          else if(c==='rail'||sc==='rail')buf=36;
+          else if(sc==='tram')buf=20;
+          else buf=self.BUF[c]!==undefined?self.BUF[c]:18;       // незнакомое — консервативно
+          if(type!==2&&buf>0)buf=Math.max(buf,12);               // площади/полигоны
+          if(buf<=0)continue;
+          for(const r of rings)for(let i=1;i<r.length;i++)
+            segs.push([r[i-1][0],r[i-1][1],r[i][0],r[i][1],buf]);
+        }else if(name==='waterway'&&type===2){
+          for(const r of rings)for(let i=1;i<r.length;i++)
+            segs.push([r[i-1][0],r[i-1][1],r[i][0],r[i][1],self.WATER_BUF]);
+        }else if(name==='water'&&type===3){
+          for(const r of rings)polys.push(r);
+        }
+      }
+    });
+    return{ok:true,segs:segs,polys:polys,lon0:lon0,latT:latT,latB:latB,Wm:Wm,Hm:Hm};
+  },
+  /* --- Overpass как резерв (если векторные тайлы недоступны) --- */
+  fallbackOverpass(lat,lng){
+    if(this.ovFail&&Date.now()-this.ovFail<25000)return;
+    const eps=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter',
+               'https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+    const ep=eps[this.ovIdx%eps.length];this.ovIdx++;
+    this.ovFail=Date.now();               // пока идёт запрос — не дублируем
+    const q='[out:json][timeout:14];('+
+      'way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|service|pedestrian|footway|path|cycleway|track)$"](around:900,'+lat.toFixed(6)+','+lng.toFixed(6)+');'+
+      'way["railway"~"^(rail|tram)$"](around:900,'+lat.toFixed(6)+','+lng.toFixed(6)+');'+
+      'way["natural"="water"](around:900,'+lat.toFixed(6)+','+lng.toFixed(6)+');'+
+      'way["waterway"~"^(river|stream|canal)$"](around:900,'+lat.toFixed(6)+','+lng.toFixed(6)+');'+
+      ');out geom;';
+    fetch(ep,{method:'POST',body:'data='+encodeURIComponent(q),
+      headers:{'Content-Type':'application/x-www-form-urlencoded'}})
+      .then(r=>{if(!r.ok)throw new Error(r.status);return r.json()})
+      .then(js=>{
+        this.ovFail=0;
+        const cos=Math.cos(lat*Math.PI/180),segs=[],polys=[];
+        const BUF=this.BUF;
+        for(const el of (js.elements||[])){
+          if(el.type!=='way'||!el.geometry)continue;
+          const t=el.tags||{};
+          let buf;
+          if(t.highway)buf=BUF[t.highway]!==undefined?BUF[t.highway]:18;
+          else if(t.railway==='rail')buf=36;
+          else if(t.railway==='tram')buf=20;
+          else buf=this.WATER_BUF;
+          const pts=el.geometry.filter(p=>p&&isFinite(p.lat)&&isFinite(p.lon));
+          const toM=p=>[(p.lon-lng)*111320*cos,(p.lat-lat)*110540];
+          if(t.highway||t.railway){
+            for(let i=1;i<pts.length;i++){const a=toM(pts[i-1]),b2=toM(pts[i]);
+              segs.push([a[0],a[1],b2[0],b2[1],buf])}
+          }else if(pts.length>2){
+            const ring=pts.map(toM);
+            const f0=pts[0],fl=pts[pts.length-1];
+            if(Math.abs(f0.lat-fl.lat)>1e-9||Math.abs(f0.lon-fl.lon)>1e-9)ring.push(ring[0]);
+            polys.push(ring);
+          }
+        }
+        this.tiles['fb']={ok:true,segs:segs,polys:polys,fb:true,
+          fbCenter:{lat:lat,lng:lng},r:800,fbLat:lat,fbLng:lng};
+        refreshSpawns();
+      })
+      .catch(()=>{});
+  },
+  /* --- проверка точки: true безопасно / false опасно / null данных нет --- */
+  check(lat,lng){
+    let covered=false;
+    for(const k in this.tiles){
+      const T=this.tiles[k];
+      if(!T||!T.ok)continue;
+      let px,py;
+      if(T.fb){
+        const cos=Math.cos(T.fbLat*Math.PI/180);
+        px=(lng-T.fbLng)*111320*cos;py=(lat-T.fbLat)*110540;
+        if(px*px+py*py>T.r*T.r)continue;
+      }else{
+        const cos=Math.cos((T.latT+T.latB)/2*Math.PI/180);
+        px=(lng-T.lon0)*111320*cos;py=(lat-T.latT)*110540;
+        // запас 40 м: точки у границы тайла проверяем и по соседнему загруженному тайлу
+        if(px<-40||px>T.Wm+40||py>40||py<-T.Hm-40)continue;
+      }
+      covered=true;
+      if(this.testTile(T,px,py)===false)return false;
+    }
+    return covered?true:null;
+  },
+  testTile(T,px,py){
+    for(const s of T.segs){
+      const dx=s[2]-s[0],dy=s[3]-s[1];
+      const L2=dx*dx+dy*dy;
+      let t=L2?((px-s[0])*dx+(py-s[1])*dy)/L2:0;
+      t=t<0?0:t>1?1:t;
+      const qx=s[0]+t*dx-px,qy=s[1]+t*dy-py;
+      if(qx*qx+qy*qy<s[4]*s[4])return false;
+    }
+    for(const ring of T.polys){
+      let inside=false;
+      for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+        const xi=ring[i][0],yi=ring[i][1],xj=ring[j][0],yj=ring[j][1];
+        if(((yi>py)!==(yj>py))&&(px<(xj-xi)*(py-yi)/(yj-yi)+xi))inside=!inside;
+      }
+      if(inside)return false;
+      for(let i=1;i<ring.length;i++){
+        const dx=ring[i][0]-ring[i-1][0],dy=ring[i][1]-ring[i-1][1];
+        const L2=dx*dx+dy*dy;
+        let t=L2?((px-ring[i-1][0])*dx+(py-ring[i-1][1])*dy)/L2:0;
+        t=t<0?0:t>1?1:t;
+        const qx=ring[i-1][0]+t*dx-px,qy=ring[i-1][1]+t*dy-py;
+        if(qx*qx+qy*qy<this.WATER_BUF*this.WATER_BUF)return false;
+      }
+    }
+    return true;
+  }
+};
+/* безопасное место для спавна: если точка попала в опасную зону — relocация в сторону */
+function safeSpot(cellLat,cellLng,irnd){
+  let lat=cellLat+(irnd()-.5)*.0016,lng=cellLng+(irnd()-.5)*.0016;
+  let v=Shield.check(lat,lng);
+  if(v!==false)return{lat:lat,lng:lng,ok:v===true||simMode};
+  for(let i=1;i<=14;i++){                 // опасно — подбираем ближайшее безопасное место
+    const ang=irnd()*6.2832,r=.00016*i;
+    const la=cellLat+Math.sin(ang)*r;
+    const lo=cellLng+Math.cos(ang)*r/Math.max(.2,Math.cos(cellLat*Math.PI/180));
+    v=Shield.check(la,lo);
+    if(v===true)return{lat:la,lng:lo,ok:true};
+    if(v===null&&simMode)return{lat:la,lng:lo,ok:true};
+  }
+  return null;                            // безопасного места нет — существа не будет
+}
+function spawnsForCell(clat,clng){
+  const bucket=Math.floor(Date.now()/BUCKET_MS);
+  const key=cellKey(clat,clng);
+  const seed=strHash(key+'#'+bucket);
+  if(seed%100<68)return [];              // 68% ячеек пусты — не превращаем мир в кашу
+  const rnd=mulberry32(seed);
+  const cellLat=Math.round(clat*1000)/1000, cellLng=Math.round(clng*1000)/1000;
+  const biome=biomeOf(key,rnd);
+  const hour=new Date().getHours();
+  const night=hour<7||hour>=21;
+  const n=2+Math.floor(rnd()*3);
+  const list=[];
+  for(let i=0;i<n;i++){
+    const sp=pickSpecies(rnd,biome,night);
+    const iseed=seed+i*7919;
+    const irnd=mulberry32(iseed);
+    const cp=Math.round(sp.cp[0]+irnd()*(sp.cp[1]-sp.cp[0]));
+    const spot=safeSpot(cellLat,cellLng,irnd);
+    if(!spot)continue;                    // безопасного места нет — существа не будет
+    list.push({
+      key:key+'_'+i,
+      lat:spot.lat,
+      lng:spot.lng,
+      sp,seed:iseed,cp,ok:spot.ok
+    });
+  }
+  return list;
+}
+let markers={};
+function refreshSpawns(){
+  const nowBucket=Math.floor(Date.now()/BUCKET_MS);
+  // убираем протухшие, слишком дальние и опасные (данные дорог могли уточниться)
+  for(const k in active){
+    const e=active[k];
+    if(e.bucket!==nowBucket||distM(S,e)>700||Shield.check(e.lat,e.lng)===false){
+      if(markers[k]){map.removeLayer(markers[k]);delete markers[k]}
+      delete active[k];
+    }
+  }
+  Shield.ensure(S.lat,S.lng);             // дороги/рельсы/вода вокруг игрока
+  const R=550,latStep=.001,candidates=[];
+  const latSpan=R/111320, lngSpan=R/(111320*Math.max(.2,Math.cos(S.lat*Math.PI/180)));
+  const c0lat=Math.floor((S.lat-latSpan)*1000)/1000, c1lat=Math.floor((S.lat+latSpan)*1000)/1000;
+  const c0lng=Math.floor((S.lng-lngSpan)*1000)/1000, c1lng=Math.floor((S.lng+lngSpan)*1000)/1000;
+  for(let la=c0lat;la<=c1lat;la+=latStep){
+    for(let lo=c0lng;lo<=c1lng;lo+=latStep){
+      const list=spawnsForCell(la,lo);
+      for(const e of list){
+        if(active[e.key])continue;
+        if(e.ok===false)continue;         // нет подтверждения безопасности — не спавним
+        if(distM(S,e)>R)continue;
+        e.bucket=nowBucket;
+        candidates.push(e);
+      }
+    }
+  }
+  // держим на карте максимум 25 ближайших
+  candidates.sort((a,b)=>distM(S,a)-distM(S,b));
+  for(const e of candidates.slice(0,25)){
+    active[e.key]=e;
+    const icon=L.icon({iconUrl:spriteURL(e.sp,e.seed),className:'marker',iconSize:[34,34]});
+    markers[e.key]=L.marker([e.lat,e.lng],{icon}).addTo(map);
+    markers[e.key].on('click',()=>tryEngage(e.key));
+  }
+}
+
+/* ---------- карта ---------- */
+const map=L.map('map',{zoomControl:false,attributionControl:true}).setView([S.lat,S.lng],16);
+if(map.attributionControl&&map.attributionControl.setPrefix)map.attributionControl.setPrefix(false);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+const me=L.marker([S.lat,S.lng],{icon:L.divIcon({className:'',html:'<div class="meDot"></div>',iconSize:[16,16],iconAnchor:[8,8]}),zIndexOffset:900}).addTo(map);
+let follow=true;
+map.on('dragstart',()=>follow=false);
+
+/* ---------- позиция ---------- */
+let simMode=false;
+function setPos(lat,lng,fromGPS){
+  S.lat=lat;S.lng=lng;if(!fromGPS)save();
+  me.setLatLng([lat,lng]);
+  if(follow)map.setView([lat,lng],map.getZoom(),{animate:true});
+  document.getElementById('posLine').textContent=
+    (fromGPS?'GPS':'демо')+' · '+lat.toFixed(5)+', '+lng.toFixed(5);
+  refreshSpawns();
+}
+function startGPS(){
+  if(!navigator.geolocation){enableSim();return}
+  navigator.geolocation.watchPosition(p=>{simMode=false;document.getElementById('sim').classList.remove('on');
+    setPos(p.coords.latitude,p.coords.longitude,true);},
+    err=>{enableSim();},{enableHighAccuracy:true,maximumAge:4000,timeout:12000});
+}
+function enableSim(){
+  if(simMode)return;simMode=true;document.getElementById('sim').classList.add('on');
+  toast('GPS недоступен — включён демо-режим (гуляй стрелками)');
+  document.getElementById('posLine').textContent='демо-режим';
+}
+function simStep(dx,dy){
+  const m=38,dLat=dy*m/111320,dLng=dx*m/(111320*Math.max(.2,Math.cos(S.lat*Math.PI/180)));
+  setPos(S.lat+dLat,S.lng+dLng,false);
+}
+document.querySelectorAll('.pbtn').forEach(b=>b.addEventListener('click',()=>simStep(+b.dataset.dx,+b.dataset.dy)));
+map.on('click',e=>{if(simMode)setPos(e.latlng.lat,e.latlng.lng,false)});
+
+/* ---------- HUD ---------- */
+function renderHUD(){
+  document.getElementById('lvlNum').textContent=S.level;
+  document.getElementById('xpfill').style.width=Math.min(100,100*S.xp/xpNeed(S.level))+'%';
+  document.getElementById('cStd').textContent=S.balls.std;
+  document.getElementById('cStr').textContent=S.balls.str;
+  document.getElementById('cMst').textContent=S.balls.mst;
+  const btn=document.getElementById('btnSupply');
+  const left=supplyLeft();
+  btn.classList.toggle('cool',left>0);
+  btn.textContent=left>0?('🎒'+Math.ceil(left/60000)):'🎒';
+}
+function supplyLeft(){return Math.max(0,(S.supplyAt+5*60000)-Date.now())}
+document.getElementById('btnSupply').addEventListener('click',()=>{
+  const l=supplyLeft();
+  if(l>0){toast('Припасы будут готовы через '+Math.ceil(l/60000)+' мин');return}
+  S.supplyAt=Date.now();
+  let msg='+3 обычные сферы';
+  S.balls.std+=3;
+  if(Math.random()<.4){S.balls.str+=1;msg+=' · +1 сильная'}
+  if(Math.random()<.08){S.balls.mst+=1;msg+=' · +1 мастерская!'}
+  toast('🎒 '+msg);save();renderHUD();
+});
+
+/* ---------- тосты ---------- */
+let toastTimer=null;
+function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('show');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2600)}
+
+/* ---------- панели ---------- */
+document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('open'))}));
+document.getElementById('btnRadar').addEventListener('click',()=>{renderRadar();document.getElementById('pRadar').classList.add('open')});
+document.getElementById('btnDex').addEventListener('click',()=>{renderDex();document.getElementById('pDex').classList.add('open')});
+
+function renderRadar(){
+  const list=document.getElementById('radarList');
+  const arr=Object.values(active).map(e=>({e,d:distM(S,e)})).sort((a,b)=>a.d-b.d).slice(0,12);
+  if(!arr.length){list.innerHTML='<div class="empty">Рядом пусто. Прогуляйся или подожди новый спавн.</div>';return}
+  list.innerHTML=arr.map(({e,d})=>{
+    const br=Math.round(bearingDeg(S,e));
+    return '<div class="rrow"><img src="'+spriteURL(e.sp,e.seed)+'"><div class="nm"><b>'+e.sp.name+
+      '</b><span class="rar'+e.sp.rar+'">'+RAR_NAME[e.sp.rar]+' · CP '+e.cp+'</span></div>'+
+      '<div class="dist">'+(d<1000?Math.round(d)+' м':(d/1000).toFixed(1)+' км')+'</div>'+
+      '<div class="arr" style="display:inline-block;transform:rotate('+br+'deg)">➤</div></div>';
+  }).join('');
+}
+
+function renderDex(){
+  const g=document.getElementById('dexGrid');let uniq=0,total=0;
+  g.innerHTML=SPECIES.map(sp=>{
+    const rec=S.dex[sp.id];if(rec){uniq++;total+=rec.count}
+    const url=spriteURL(sp,sp.id*1234+7);
+    return '<div class="dexcell'+(rec?'':' unk')+'"><img src="'+url+'"><div class="dn">'+(rec?sp.name:'???')+
+      '</div><div class="dc">'+(rec?'×'+rec.count:RAR_NAME[sp.rar])+'</div></div>';
+  }).join('');
+  document.getElementById('dexCount').textContent=uniq;
+  document.getElementById('dexTotal').textContent=total;
+}
+
+/* ---------- ловля ---------- */
+const catchEl=document.getElementById('catch');
+const cv=document.getElementById('catchCv'),cg=cv.getContext('2d');
+let cur=null,phase='idle',ringR=60,ringDir=1,t0=0,ballSel='std',fails=0,rafId=null;
+
+/* ---------- AR через камеру: существо привязано к миру, как в Pokémon GO ---------- */
+let arStream=null,arOn=false,arToastShown=false;
+
+/* компас + наклон телефона: куда повернута камера */
+const orient={heading:null,pitch:90,active:false,lastEvt:0,toastShown:false};
+function _onOrient(e){
+  let h=null;
+  if(typeof e.webkitCompassHeading==='number'&&isFinite(e.webkitCompassHeading))h=e.webkitCompassHeading;
+  else if(typeof e.alpha==='number'&&isFinite(e.alpha))h=(360-e.alpha)%360;
+  if(h!==null){orient.heading=h;orient.active=true;orient.lastEvt=Date.now()}
+  if(typeof e.beta==='number'&&isFinite(e.beta))orient.pitch=Math.max(20,Math.min(160,e.beta));
+}
+window.addEventListener('deviceorientationabsolute',_onOrient,true);
+window.addEventListener('deviceorientation',_onOrient,true);
+function requestCompass(){   // iOS требует запрос разрешения из жеста пользователя
+  try{
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      DeviceOrientationEvent.requestPermission().catch(()=>{});
+    }
+  }catch(e){}
+}
+function compassFresh(){return orient.active&&orient.heading!==null&&(Date.now()-orient.lastEvt)<3000}
+
+async function setAR(on){
+  if(on){
+    try{
+      if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('no api');
+      arStream=await navigator.mediaDevices.getUserMedia({
+        audio:false,
+        video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}
+      });
+      const v=document.getElementById('arVideo');
+      v.srcObject=arStream;
+      await v.play().catch(()=>{});
+      arOn=true;catchEl.classList.add('ar');
+      document.getElementById('btnAR').textContent='📷 AR вкл';
+      if(!orient.toastShown){orient.toastShown=true;
+        setTimeout(()=>{if(arOn&&!compassFresh())toast('Компас недоступен — существо останется в центре экрана')},2000)}
+    }catch(e){
+      arOn=false;catchEl.classList.remove('ar');
+      document.getElementById('btnAR').textContent='📷 AR';
+      if(!arToastShown){toast('Камера недоступна — ловим в обычном режиме');arToastShown=true}
+    }
+  }else{
+    if(arStream){arStream.getTracks().forEach(t=>t.stop());arStream=null}
+    arOn=false;catchEl.classList.remove('ar');
+    const v=document.getElementById('arVideo');if(v)v.srcObject=null;
+    const b=document.getElementById('btnAR');if(b)b.textContent='📷 AR';
+  }
+}
+document.getElementById('btnAR').addEventListener('click',()=>{requestCompass();S.ar=!arOn;save();setAR(!arOn)});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&arOn)setAR(false)});
+function tryEngage(key){
+  const e=active[key];if(!e)return;
+  const d=distM(S,e);
+  if(d>150){toast('Слишком далеко — подойди ближе ('+Math.round(d)+' м)');return}
+  if(rafId)cancelAnimationFrame(rafId);  // убиваем прошлый цикл анимации
+  cur=e;fails=0;phase='idle';ballSel='std';anim=null;
+  document.getElementById('catchName').textContent=e.sp.name;
+  document.getElementById('catchSub').innerHTML='<span class="rar'+e.sp.rar+'">'+RAR_NAME[e.sp.rar]+'</span> · CP '+e.cp+' · '+Math.round(d)+' м';
+  document.getElementById('catchMsg').textContent='';
+  document.getElementById('throwBtn').disabled=false;
+  document.querySelectorAll('.bsel').forEach(b=>b.classList.toggle('sel',b.dataset.b==='std'));
+  document.getElementById('throwBtn').textContent='Бросить!';
+  catchEl.classList.add('open');
+  if(S.ar!==false){requestCompass();setAR(true)}  // камера сразу, если разрешена
+  curImg=null;resizeCv();t0=performance.now();requestAnimationFrame(loop);
+}
+function resizeCv(){cv.width=innerWidth;cv.height=innerHeight}
+addEventListener('resize',()=>{if(catchEl.classList.contains('open'))resizeCv()});
+document.getElementById('catchClose').addEventListener('click',()=>{catchEl.classList.remove('open');setAR(false)});
+document.querySelectorAll('.bsel').forEach(b=>b.addEventListener('click',()=>{
+  ballSel=b.dataset.b;document.querySelectorAll('.bsel').forEach(x=>x.classList.toggle('sel',x===b))}));
+document.getElementById('throwBtn').addEventListener('click',doThrow);
+
+const BALL_R=13;
+let lastPos=null,curImg=null,offHint=false,react={t:0,parts:[]};
+
+/* где существо на экране: в AR — по компасу и расстоянию (привязка к миру),
+   вне AR — по центру. Поворачиваешь камеру — существо уходит из кадра */
+function creatureScreenPos(ts){
+  const W=cv.width,H=cv.height;
+  const d=distM(S,cur);
+  let x=W/2,y=H*.42,fresh=false,rel=0;
+  if(arOn&&compassFresh()){
+    fresh=true;
+    const v=document.getElementById('arVideo');
+    const vw=v.videoWidth||1280,vh=v.videoHeight||720;
+    const s=Math.max(W/vw,H/vh);                     // object-fit: cover
+    const pxDegH=W/Math.max(18,62*W/(vw*s));         // видимый угол по горизонтали
+    const pxDegV=H/Math.max(20,37*H/(vh*s));
+    rel=((bearingDeg(S,cur)-orient.heading+540)%360)-180;  // -180..180, + справа
+    x=W/2+rel*pxDegH;
+    y=H*.46+(90-orient.pitch)*pxDegV;
+    y=Math.max(H*.14,Math.min(H*.84,y));
+  }
+  const scale=Math.max(.55,Math.min(2,1.3*Math.sqrt(45/Math.max(6,d))));
+  return{x:x,y:y,scale:scale,fresh:fresh,rel:rel,d:d};
+}
+function drawEdgeIndicator(pos,ts){
+  const W=cv.width,H=cv.height;
+  const side=pos.x<0?-1:1;
+  const ex=side<0?46:W-46;
+  const ey=Math.max(120,Math.min(H-180,pos.y));
+  const pulse=1+Math.sin(ts/220)*.08;
+  cg.save();cg.translate(ex,ey);cg.scale(pulse,pulse);
+  cg.fillStyle='rgba(18,25,51,.9)';cg.strokeStyle='#7c9cff';cg.lineWidth=2;
+  cg.beginPath();cg.arc(0,0,34,0,7);cg.fill();cg.stroke();
+  if(side<0)cg.rotate(Math.PI);
+  cg.fillStyle='#ffd45e';
+  cg.beginPath();cg.moveTo(18,0);cg.lineTo(8,-10);cg.lineTo(8,10);cg.closePath();cg.fill();
+  cg.restore();
+  if(curImg&&curImg.complete){cg.imageSmoothingEnabled=false;cg.drawImage(curImg,ex-15,ey-15,30,30)}
+  cg.fillStyle='#e8ecff';cg.font='bold 12px sans-serif';cg.textAlign='center';
+  cg.fillText(Math.round(pos.d)+' м',ex,ey+52);
+  cg.textAlign='left';
+}
+function loop(ts){
+  if(!catchEl.classList.contains('open'))return;
+  const W=cv.width,H=cv.height;
+  cg.clearRect(0,0,W,H);
+  if(!arOn){   // фон-виньетка (в AR фон — это камера)
+    const cx=W/2,cy=H*.42;
+    const grd=cg.createRadialGradient(cx,cy,20,cx,cy,Math.max(W,H)*.7);
+    grd.addColorStop(0,'#151d3f');grd.addColorStop(1,'#070a17');
+    cg.fillStyle=grd;cg.fillRect(0,0,W,H);
+  }
+  // позиция существа: в AR — в мире, вне AR — по центру
+  const pos=arOn?creatureScreenPos(ts):{x:W/2,y:H*.42,scale:1,fresh:false,d:distM(S,cur)};
+  lastPos=pos;
+  const off=arOn&&pos.fresh&&(pos.x<-70||pos.x>W+70);
+  if(!curImg){curImg=new Image();curImg.src=spriteURL(cur.sp,cur.seed)}
+  const img=curImg;
+  const bob=Math.sin(ts/300)*5+(react.t&&ts-react.t<500?-Math.sin((ts-react.t)/500*Math.PI)*26:0);
+  if(img.complete&&img.naturalWidth){
+    cg.imageSmoothingEnabled=false;
+    const sz=140*pos.scale;
+    cg.drawImage(img,pos.x-sz/2,pos.y-sz/2+bob,sz,sz);
+  }
+  if(react.parts.length){   // искры от тапа по существу
+    cg.font='16px sans-serif';
+    react.parts=react.parts.filter(p=>ts-p.t0<700);
+    for(const p of react.parts){
+      cg.globalAlpha=Math.max(0,1-(ts-p.t0)/700);
+      cg.fillText(p.ch,p.x+(ts-p.t0)/700*34*p.vx,pos.y-46*Math.sin((ts-p.t0)/700*Math.PI)-30);
+    }
+    cg.globalAlpha=1;
+  }
+  rafId=requestAnimationFrame(loop);
+  if(phase==='idle'){
+    ringR+=ringDir*1.4;
+    if(ringR>95)ringDir=-1;if(ringR<32)ringDir=1;
+    if(!off){    // кольцо-тайминг вокруг существа
+      const perfect=Math.abs(ringR-62)<=7;
+      cg.strokeStyle=perfect?'rgba(84,217,140,.95)':'rgba(255,255,255,.85)';
+      cg.lineWidth=5;cg.beginPath();cg.arc(pos.x,pos.y+bob*.5,ringR*pos.scale,0,7);cg.stroke();
+      cg.strokeStyle='rgba(84,217,140,.35)';cg.lineWidth=3;
+      cg.beginPath();cg.arc(pos.x,pos.y+bob*.5,62*pos.scale,0,7);cg.stroke();
+    }
+    const btn=document.getElementById('throwBtn');
+    if(off){
+      if(!offHint){offHint=true;catchMsg('Существо за кадром — поверни камеру 👉')}
+      drawEdgeIndicator(pos,ts);
+      btn.disabled=true;
+    }else{
+      if(offHint){offHint=false;catchMsg('')}
+      btn.disabled=false;
+    }
+  }
+  if(phase==='fly'||phase==='shake'||phase==='win'||phase==='lost'){
+    drawBallAnim(ts,pos);
+  }
+}
+let anim=null;
+function drawBallAnim(ts,pos){
+  if(curImg&&curImg.complete&&curImg.naturalWidth){
+    cg.imageSmoothingEnabled=false;
+    const sz=140*pos.scale;
+    cg.drawImage(curImg,pos.x-sz/2,pos.y-sz/2,sz,sz);
+  }
+  const a=anim,W=cv.width;
+  if(a.phase==='fly'){
+    const k=Math.min(1,(ts-a.t0)/450);
+    const bx=W/2+(a.tx-W/2)*k,by=(cv.height-60)+((a.ty)-(cv.height-60))*Math.sin(k*Math.PI/2);
+    cg.fillStyle='#fff';cg.beginPath();cg.arc(bx,by,BALL_R,0,7);cg.fill();
+    cg.strokeStyle='#5a6390';cg.lineWidth=3;cg.beginPath();cg.arc(bx,by,BALL_R,0,7);cg.stroke();
+    cg.beginPath();cg.moveTo(bx-BALL_R,by);cg.lineTo(bx+BALL_R,by);cg.stroke();
+    if(k>=1){a.phase='shake';a.t0=ts;a.shakes=a.willCatch?1:(2+Math.floor(Math.random()*2));catchMsg('…')}
+  }else if(a.phase==='shake'){
+    const el=ts-a.t0,per=560;
+    const si=Math.floor(el/per);
+    const wob=si<a.shakes?Math.sin(el/per*Math.PI*3)*(1-si/a.shakes*.3):0;
+    cg.fillStyle='#fff';cg.beginPath();cg.arc(pos.x,pos.y,BALL_R,0,7);cg.fill();
+    cg.strokeStyle='#5a6390';cg.lineWidth=3;cg.beginPath();cg.arc(pos.x+wob*4,pos.y,BALL_R,0,7);cg.stroke();
+    if(si>=a.shakes){
+      if(a.willCatch){a.phase='win';a.t0=ts;catchMsg('✨ Попался!');beepWin()}
+      else{a.phase='lost';a.t0=ts;catchMsg('Вырвался!');beepFail()}
+    }
+  }else if(a.phase==='win'){
+    const k=Math.min(1,(ts-a.t0)/700);
+    cg.fillStyle='rgba(84,217,140,'+(0.55*k)+')';cg.beginPath();cg.arc(pos.x,pos.y,90*pos.scale*k,0,7);cg.fill();
+    if(k>=1)setTimeout(()=>finishCatch(true),150);
+  }else if(a.phase==='lost'){
+    const k=Math.min(1,(ts-a.t0)/500);
+    if(k>=1){
+      fails++;
+      const fled=Math.random()<cur.sp.flee;
+      if(fled){catchMsg('💨 Убежал!');beepFail();setTimeout(()=>finishCatch(false,true),700)}
+      else{phase='idle';ringR=60;ringDir=1;offHint=false;document.getElementById('throwBtn').disabled=false;catchMsg('Осталась попытка!')}
+    }
+  }
+}
+function catchMsg(t){document.getElementById('catchMsg').textContent=t}
+function doThrow(){
+  if(phase!=='idle'||!catchEl.classList.contains('open'))return;
+  if(arOn&&lastPos&&lastPos.fresh&&(lastPos.x<-70||lastPos.x>cv.width+70)){
+    toast('Существо за кадром — поверни камеру 👉');return}
+  const have=S.balls[ballSel];
+  if(!have){toast('Нет таких сфер! Собери 🎒 припасы');return}
+  S.balls[ballSel]--;save();renderHUD();
+  const perfect=Math.abs(ringR-62)<=7,good=Math.abs(ringR-62)<=18;
+  const ringM=perfect?1.8:(good?1.15:.6);
+  const ballM=ballSel==='mst'?3:(ballSel==='str'?1.6:1);
+  const p=Math.min(.95,cur.sp.catch*ballM*ringM);
+  anim={phase:'fly',t0:performance.now(),
+    tx:lastPos?lastPos.x:cv.width/2,ty:lastPos?lastPos.y:cv.height*.42,
+    willCatch:Math.random()<p};
+  phase='fly';
+  document.getElementById('throwBtn').disabled=true;
+  beepThrow(perfect);
+}
+/* интерактив: тапни по существу — оно отзовётся (прыжок + искры + звук) */
+cv.addEventListener('pointerdown',e=>{
+  if(!catchEl.classList.contains('open')||!cur)return;
+  const p=lastPos;if(!p)return;
+  const dx=e.clientX-p.x,dy=e.clientY-p.y;
+  const r=Math.max(64,74*p.scale);
+  if(dx*dx+dy*dy<r*r){
+    const now=performance.now();
+    react={t:now,parts:[]};
+    const chs=['✨','🎵','⭐','💛'];
+    for(let i=0;i<3;i++)react.parts.push({
+      ch:chs[Math.floor(Math.random()*chs.length)],
+      x:p.x+(Math.random()*60-30),
+      t0:now-Math.random()*150,
+      vx:Math.random()<.5?-1:1});
+    tone(660,.09,'square',.1);tone(880,.09,'square',.08,.09);
+  }
+});
+function finishCatch(caught,fled){
+  if(!catchEl.classList.contains('open'))return;  // защита от двойного вызова
+  catchEl.classList.remove('open');
+  if(rafId)cancelAnimationFrame(rafId);
+  phase='idle';anim=null;setAR(false);
+  if(caught){
+    const e=cur;S.caught++;
+    const rec=S.dex[e.sp.id]||{count:0};rec.count++;S.dex[e.sp.id]=rec;
+    addXP(60*e.sp.rar+40);
+    toast('✨ '+e.sp.name+' пойман! +'+(60*e.sp.rar+40)+' XP');
+    if(markers[e.key]){map.removeLayer(markers[e.key]);delete markers[e.key]}
+    delete active[e.key];save();
+  }else if(fled){
+    const e=cur;
+    if(markers[e.key]){map.removeLayer(markers[e.key]);delete markers[e.key]}
+    delete active[e.key];toast(e.sp.name+' растворился в эхе…');
+  }
+}
+
+/* ---------- звук ---------- */
+let AC=null;
+function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}return AC}
+function tone(f,dur,type,vol,when){
+  const a=ac();if(!a)return;const o=a.createOscillator(),g=a.createGain();
+  o.type=type||'sine';o.frequency.value=f;
+  g.gain.setValueAtTime(vol||.12,a.currentTime+(when||0));
+  g.gain.exponentialRampToValueAtTime(.001,a.currentTime+(when||0)+dur);
+  o.connect(g);g.connect(a.destination);
+  o.start(a.currentTime+(when||0));o.stop(a.currentTime+(when||0)+dur+.02);
+}
+function beepThrow(perfect){tone(perfect?520:330,.12,'square',.1)}
+function beepWin(){tone(523,.12,'square',.12);tone(659,.12,'square',.12,.12);tone(784,.2,'square',.12,.24)}
+function beepFail(){tone(180,.25,'sawtooth',.08)}
+
+/* ---------- назад (Android) ---------- */
+function androidBack(){
+  if(catchEl.classList.contains('open')){catchEl.classList.remove('open');setAR(false);return 'true'}
+  for(const p of document.querySelectorAll('.panel.open')){p.classList.remove('open');return 'true'}
+  return 'false';
+}
+window.androidBack=androidBack;
+
+/* ---------- старт ---------- */
+addEventListener('resize',()=>setTimeout(()=>map.invalidateSize(),50));
+document.addEventListener('click',()=>{const a=ac();if(a&&a.state==='suspended')a.resume()},{once:true});
+setInterval(refreshSpawns,60000);      // новые спавны/протухшие
+setInterval(renderHUD,30000);          // кулдаун припасов
+document.getElementById('btnRadar').insertAdjacentHTML('afterend','<button class="sbtn" id="btnInfo" title="Инфо">❓</button>');
+document.getElementById('btnInfo').addEventListener('click',()=>document.getElementById('pInfo').classList.add('open'));
+renderHUD();startGPS();refreshSpawns();
+setTimeout(()=>toast('Привет, ловец! Ткни ❓ если ты здесь впервые'),1200);
+</script>
+</body>
+</html>
