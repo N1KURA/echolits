@@ -183,14 +183,14 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);
   <div class="hint">
     <b style="color:var(--text)">Эхолиты</b> — существа, рождающиеся из эха мест. Они появляются вокруг тебя (по GPS) на 2 часа, потом растворяются.<br><br>
     • Подойди к маркеру ближе чем на <b>150 м</b> и коснись его.<br>
-    • В <b>AR-режиме</b> существо стоит в реальном мире: поворачивай камеру, чтобы найти его в кадре. Ткни пальцем в существо — оно отзовётся. Если оно за кадром, у края появится стрелка-подсказка.<br>
+    • В <b>AR-режиме</b> существо стоит на земле в своей точке: издали оно маленькое, у горизонта. Иди к нему — оно растёт. Ловить можно ближе <b>30 м</b>. Поворачивай и наклоняй камеру, чтобы найти его; если за кадром — у края покажется стрелка. Ткни в существо пальцем — отзовётся.<br>
     • Бросай эхо-сферы, когда кольцо совпадает с зелёной целью — точнее бросок, выше шанс.<br>
     • Разные сферы: обычная, сильная, мастерская (для легендарок).<br>
     • 🎒 Припасы можно собирать каждые 5 минут.<br>
     • Ночью (после 21:00) выходят редкие ночные виды.<br><br>
     <b style="color:var(--accent)">⚠️ Безопасность</b><br>
     Эхолиты никогда не появляются на проезжей части, железной дороге или воде. Но помни: не лови на бегу, не заходи на дорогу, глядя в телефон, и следи за дорогой сам.<br><br>
-    Карта: © OpenStreetMap contributors · игра полностью локальна, сохранения на устройстве · v0.3
+    Карта: © OpenStreetMap contributors · игра полностью локальна, сохранения на устройстве · v0.3.1
   </div>
   <button class="closebtn" data-close>Закрыть</button>
 </div></div>
@@ -861,7 +861,7 @@ document.querySelectorAll('.bsel').forEach(b=>b.addEventListener('click',()=>{
 document.getElementById('throwBtn').addEventListener('click',doThrow);
 
 const BALL_R=13;
-let lastPos=null,curImg=null,offHint=false,react={t:0,parts:[]};
+let lastPos=null,curImg=null,offHint=false,farHint=false,react={t:0,parts:[]};
 
 /* где существо на экране: в AR — по компасу и расстоянию (привязка к миру),
    вне AR — по центру. Поворачиваешь камеру — существо уходит из кадра */
@@ -878,10 +878,14 @@ function creatureScreenPos(ts){
     const pxDegV=H/Math.max(20,37*H/(vh*s));
     rel=((bearingDeg(S,cur)-orient.heading+540)%360)-180;  // -180..180, + справа
     x=W/2+rel*pxDegH;
-    y=H*.46+(90-orient.pitch)*pxDegV;
-    y=Math.max(H*.14,Math.min(H*.84,y));
+    // существо стоит НА ЗЕМЛЕ в своей точке: камера ~1.4 м над землёй
+    const camElev=Math.max(-45,Math.min(65,90-orient.pitch)); // наклон камеры ниже горизонта, °
+    const drop=57.29578*Math.atan(1.4/Math.max(1.2,d));       // угол вниз на основание существа
+    y=H/2-(camElev-drop)*pxDegV;
+    y=Math.max(H*.16,Math.min(H*.72,y));
   }
-  const scale=Math.max(.55,Math.min(2,1.3*Math.sqrt(45/Math.max(6,d))));
+  // честная перспектива: размер ∝ 1/расстоянию (8 м = базовый размер)
+  const scale=Math.max(.14,Math.min(3.2,8/Math.max(1.5,d)));
   return{x:x,y:y,scale:scale,fresh:fresh,rel:rel,d:d};
 }
 function drawEdgeIndicator(pos,ts){
@@ -919,9 +923,13 @@ function loop(ts){
   if(!curImg){curImg=new Image();curImg.src=spriteURL(cur.sp,cur.seed)}
   const img=curImg;
   const bob=Math.sin(ts/300)*5+(react.t&&ts-react.t<500?-Math.sin((ts-react.t)/500*Math.PI)*26:0);
+  const sz=140*pos.scale;
+  if(arOn&&pos.fresh&&img.complete&&img.naturalWidth){  // тень: существо стоит на земле
+    cg.fillStyle='rgba(0,0,0,.28)';
+    cg.beginPath();cg.ellipse(pos.x,pos.y+sz*.5,sz*.42,sz*.13,0,0,7);cg.fill();
+  }
   if(img.complete&&img.naturalWidth){
     cg.imageSmoothingEnabled=false;
-    const sz=140*pos.scale;
     cg.drawImage(img,pos.x-sz/2,pos.y-sz/2+bob,sz,sz);
   }
   if(react.parts.length){   // искры от тапа по существу
@@ -945,12 +953,16 @@ function loop(ts){
       cg.beginPath();cg.arc(pos.x,pos.y+bob*.5,62*pos.scale,0,7);cg.stroke();
     }
     const btn=document.getElementById('throwBtn');
+    const far=arOn&&pos.fresh&&!off&&pos.d>30;   // как в PoGo: ловить только вблизи
     if(off){
       if(!offHint){offHint=true;catchMsg('Существо за кадром — поверни камеру 👉')}
       drawEdgeIndicator(pos,ts);
       btn.disabled=true;
+    }else if(far){
+      if(!farHint){farHint=true;catchMsg('Подойди ближе — '+Math.round(pos.d)+' м 🚶')}
+      btn.disabled=true;
     }else{
-      if(offHint){offHint=false;catchMsg('')}
+      if(offHint||farHint){offHint=false;farHint=false;catchMsg('')}
       btn.disabled=false;
     }
   }
@@ -993,7 +1005,7 @@ function drawBallAnim(ts,pos){
       fails++;
       const fled=Math.random()<cur.sp.flee;
       if(fled){catchMsg('💨 Убежал!');beepFail();setTimeout(()=>finishCatch(false,true),700)}
-      else{phase='idle';ringR=60;ringDir=1;offHint=false;document.getElementById('throwBtn').disabled=false;catchMsg('Осталась попытка!')}
+      else{phase='idle';ringR=60;ringDir=1;offHint=false;farHint=false;document.getElementById('throwBtn').disabled=false;catchMsg('Осталась попытка!')}
     }
   }
 }
@@ -1002,6 +1014,8 @@ function doThrow(){
   if(phase!=='idle'||!catchEl.classList.contains('open'))return;
   if(arOn&&lastPos&&lastPos.fresh&&(lastPos.x<-70||lastPos.x>cv.width+70)){
     toast('Существо за кадром — поверни камеру 👉');return}
+  if(arOn&&lastPos&&lastPos.fresh&&lastPos.d>30){
+    toast('Подойди ближе — '+Math.round(lastPos.d)+' м 🚶');return}
   const have=S.balls[ballSel];
   if(!have){toast('Нет таких сфер! Собери 🎒 припасы');return}
   S.balls[ballSel]--;save();renderHUD();
